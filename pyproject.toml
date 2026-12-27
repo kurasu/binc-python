@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pbinc"
+description = "Read and write files in the binc format"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dynamic = ["version"]
+
+[project.optional-dependencies]
+arrays = ["backports.zstd; python_version < '3.14'"]
+fast = ["blake3"]
+
+[tool.setuptools]
+packages = ["binc"]
+package-data = { binc = ["py.typed"] }
+
+[tool.setuptools.dynamic]
+version = { attr = "binc.__version__" }
