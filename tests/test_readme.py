@@ -1,9 +1,11 @@
-"""The examples in the README, which are one program"""
+"""The examples in the README, which are one program, and the tour"""
 
 import contextlib
 import io
 import os
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -29,6 +31,14 @@ class Readme(unittest.TestCase):
         self.assertGreater(len(expected), 7)
         for line in expected:
             self.assertIn(line, lines)
+
+    def test_tour(self):
+        folder = Path(__file__).parents[1]
+        with tempfile.TemporaryDirectory() as temporary:
+            command = [sys.executable, "examples/tour.py", f"{temporary}/tour.binc"]
+            environment = os.environ | {"PYTHONPATH": str(folder)}
+            run = subprocess.run(command, cwd=folder, env=environment, capture_output=True, text=True, check=True)
+        self.assertEqual(run.stdout, (folder / "examples/tour.txt").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
