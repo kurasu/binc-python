@@ -178,6 +178,7 @@ class RandomEdits(unittest.TestCase):
         undone = []
         revisions = {0: dump_tree(document)}
         for _ in range(40):
+            self.assertEqual(document.hash, binc.Document.from_bytes(document.to_bytes()).hash)
             before, bytes_before = document._state.lasts(), document.to_bytes()
             tree = dump_tree(document)
             action = r.random()

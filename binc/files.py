@@ -30,6 +30,14 @@ def _lock(file):
             raise InUse(f"{file.name} is open in another program") from None
 
 
+def _close(file):
+    """Closing alone is not enough: a process that was just started may still have the file for a moment, and with it the lock"""
+    if fcntl:
+        with contextlib.suppress(OSError):
+            fcntl.flock(file, fcntl.LOCK_UN)
+    file.close()
+
+
 def _sync(file):
     """Return when everything is on the disk"""
     file.flush()
@@ -78,7 +86,7 @@ class OpenFile:
             self._replace(data, old)
         finally:
             if old:
-                old.close()
+                _close(old)
         return self
 
     def _read(self):
@@ -98,7 +106,7 @@ class OpenFile:
             except BaseException:
                 file.close()
                 raise
-            self._file.close()
+            _close(self._file)
             self._file = file
         return True
 
@@ -156,11 +164,11 @@ class OpenFile:
                 finally:
                     os.close(descriptor)
         if self._file:
-            self._file.close()
+            _close(self._file)
         self._file = file
         self._known = hashlib.sha256(data).digest()
 
     def close(self):
         if self._file:
-            self._file.close()
+            _close(self._file)
             self._file = None

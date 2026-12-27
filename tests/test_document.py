@@ -366,6 +366,18 @@ class History(unittest.TestCase):
             self.assertTrue(d.to_bytes().startswith(data))
             self.assertEqual(node.exists, expected)
 
+    def test_hash_after_undo(self):
+        """Another history can have the same length"""
+        d = binc.Document()
+        d.root.name = "A"
+        d.root.name = "B"
+        self.assertEqual(d.hash, again(d).hash)
+        d.undo()
+        d.root.name = "C"
+        self.assertEqual(d.hash, again(d).hash)
+        d.add_checkpoint()
+        self.assertEqual(again(d).root.name, "C")
+
     def test_compaction(self):
         d = binc.Document()
         for i in range(5):
@@ -461,6 +473,17 @@ class Files(unittest.TestCase):
         d.close()
         with binc.open(self.path) as other:
             self.assertEqual(other.root.name, "C")
+
+    def test_lock_while_processes_start(self):
+        """They have all open files for a moment, and with them the locks"""
+        self.save().close()
+        starting = [subprocess.Popen(["true"]) for _ in range(5)]
+        for _ in range(300):
+            binc.open(self.path).close()
+            if len(starting) < 60:
+                starting.append(subprocess.Popen(["true"]))
+        for process in starting:
+            process.wait()
 
     def test_changes_by_others(self):
         d = self.save()

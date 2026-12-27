@@ -607,6 +607,7 @@ class Document:
     def _truncate(self, position):
         self._go_back(position)
         del self._data[position:]
+        self._hash = None
         for positions in (self._ends, self._checkpoints):
             while positions and (positions[-1] > position or (positions is self._checkpoints and positions[-1] >= position)):
                 positions.pop()
