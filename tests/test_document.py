@@ -70,6 +70,40 @@ class Nodes(unittest.TestCase):
         node["b"] = 1
         self.assertEqual(max(d.attributes), 21)
 
+    def test_units(self):
+        d = binc.Document()
+        node = d.root.add("item")
+        node.set("weight", 82.5, "kg")
+        node["count"] = 2
+        self.assertEqual((node["weight"], node.unit("weight")), (82.5, "kg"))
+        self.assertEqual((node.unit("count"), node.unit("other")), (None, None))
+        node["weight"] = 83.5
+        self.assertEqual(node.unit("weight"), "kg")
+        self.assertEqual(dump_tree(again(d)), dump_tree(d))
+        self.assertEqual(dump_tree(d.compact()), dump_tree(d))
+        # It goes with the attribute, and with the node, and undo brings it back
+        for remove in (lambda: node.__delitem__("weight"), node.remove):
+            before = dump_tree(d)
+            remove()
+            self.assertNotIn("kg", dump_tree(d))
+            d.undo()
+            self.assertEqual(dump_tree(d), before)
+        del node["weight"]
+        node["weight"] = 1.5
+        self.assertIsNone(node.unit("weight"))
+        node.set_unit("weight", "g")
+        node.set_unit("weight", None)
+        self.assertIsNone(node.unit("weight"))
+        for wrong in ("done", "nobody has this"):
+            with self.assertRaises(KeyError):
+                node.set_unit(wrong, "kg")
+        # Somebody else has removed the attribute
+        del node["weight"]
+        d.apply(ops.SetUnit(node.id, 0, "kg"))
+        node["weight"] = 1.5
+        self.assertIsNone(node.unit("weight"))
+        self.assertEqual(ops.SetUnit(0, 0, "kg").encode(), bytes.fromhex("58 05 00 00 02 6b 67"))
+
     def test_values(self):
         d = binc.Document()
         berlin = ZoneInfo("Europe/Berlin")

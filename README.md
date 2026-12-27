@@ -9,7 +9,7 @@ It supports the drafts of binc v1.1 and v1.2:
 - numbers, texts, times, images, and arrays with any number of dimensions
 - transactions, undo and redo, snapshots, earlier states, and removing old history
 - comments, and references to nodes in other documents
-- texts with formats (v1.2)
+- texts with formats, and units of numbers and arrays (v1.2)
 
 It needs Python 3.11 or newer and nothing else, except for compressed arrays, which need `backports.zstd` before Python 3.14. With the
 package `blake3`, large files with checkpoints open faster.
@@ -100,6 +100,13 @@ print(node["day"].to_python() == date(2027, 3, 20))  # True
 
 Numbers are ordinary `int` and `float` objects otherwise. Values never change: to change an attribute, set it, or use the methods
 below, which only store the difference.
+
+A number or an array can have a unit, which stays when the value changes: a code of [UCUM](https://ucum.org), or of a currency.
+
+```python
+node.set("weight", 82.5, "kg")
+print(node["weight"], node.unit("weight"))  # 82.5 kg
+```
 
 ## Arrays
 

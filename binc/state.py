@@ -8,7 +8,7 @@ from .values import is_same
 class NodeData:
     """What is known about a node. Applications use `Node` instead."""
 
-    __slots__ = ("parent", "type", "name", "children", "attributes", "tags")
+    __slots__ = ("parent", "type", "name", "children", "attributes", "units", "tags")
 
     def __init__(self, parent, type_id):
         self.parent = parent
@@ -16,6 +16,7 @@ class NodeData:
         self.name = ""
         self.children = []
         self.attributes = {}
+        self.units = None  # A dictionary, only for nodes that have any
         self.tags = frozenset()
 
 
@@ -139,6 +140,16 @@ class State:
                 log.append(lambda: attributes.pop(attribute, None))
         attributes[attribute] = value
 
+    def set_unit(self, node, attribute, unit, log):
+        """Set what the value is measured in. An empty unit is none."""
+        old = node.units
+        units = {**(old or {}), attribute: unit}
+        if not unit:
+            del units[attribute]
+        node.units = units or None
+        if log is not None:
+            log.append(lambda: setattr(node, "units", old))
+
     def walk(self, id=0):
         """The ids of a node and of everything below it, in the order in which they are shown"""
         nodes, to_do = self.nodes, [id]
@@ -164,7 +175,7 @@ class State:
             return False
         for id, a in self.nodes.items():
             b = other.nodes.get(id)
-            if b is None or any(getattr(a, n) != getattr(b, n) for n in ("parent", "type", "name", "children", "tags")):
+            if b is None or any(getattr(a, n) != getattr(b, n) for n in ("parent", "type", "name", "children", "units", "tags")):
                 return False
             if a.attributes.keys() != b.attributes.keys():
                 return False

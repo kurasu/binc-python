@@ -53,7 +53,7 @@ class Vectors(unittest.TestCase):
         self.assertGreater(same, 20 * other)
 
     def test_all_operations_are_known(self):
-        expected = {*range(1, 11), 20, 24, 25, 33, *range(66, 77), *range(78, 91), *range(160, 167)}
+        expected = {*range(1, 11), 20, 24, 25, 33, *range(66, 77), *range(78, 91), *range(160, 168)}
         self.assertEqual(set(READ), expected)
         self.assertIsInstance(read_operation(77, Reader(b"")), UnknownOperation)
 

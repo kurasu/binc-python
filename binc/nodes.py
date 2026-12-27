@@ -161,6 +161,24 @@ class Node:
         names = self.document._state.attributes.by_id
         return {names.get(id, id): value for id, value in sorted(self._node.attributes.items(), key=lambda a: a[0])}
 
+    def unit(self, attribute):
+        """What a number or an array is measured in, such as `kg`, or `None`"""
+        return (self._node.units or {}).get(self._find(attribute))
+
+    def set(self, attribute, value, unit):
+        """Set an attribute with its unit: a code of UCUM, such as `kg` or `Cel` for °C, or of a currency, such as `EUR`.
+
+        `node[attribute] = value` keeps the unit. If others edit the document at the same time, use this instead, so that nobody
+        gets your number with their unit."""
+        with self.document.transaction():
+            self[attribute] = value
+            self.set_unit(attribute, unit)
+
+    def set_unit(self, attribute, unit):
+        """Set only the unit of an attribute, such as an array. `None` removes it."""
+        self[attribute]  # Fails if it doesn't exist
+        self.document.apply(ops.SetUnit(self.id, self._find(attribute), unit or ""))
+
     # Texts
 
     def _field(self, attribute):

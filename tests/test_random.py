@@ -26,7 +26,10 @@ def shown(document):
         attributes = {}
         for name, value in node.attributes.items():
             attributes[name] = node.spans(name) if isinstance(value, binc.Text) else value
-        values = sorted((str(k), type(v).__name__, repr(v) if isinstance(v, list) else show(v)) for k, v in attributes.items())
+        values = sorted(
+            (str(k), type(v).__name__, repr(v) if isinstance(v, list) else show(v), node.unit(k) or "")
+            for k, v in attributes.items()
+        )
         result.append((depth, node.id, node.type, node.name, values, sorted(map(str, node.tags))))
         to_do += [(child, depth + 1) for child in reversed(node.children)]
     comments = [(c.id, c.node.id, c.author, c.text, c.time, c.edited, c.is_resolved) for c in document.comments]
@@ -88,7 +91,7 @@ class Editor:
         arrays = [
             (n, name, v) for n in document.root.walk() for name, v in n.attributes.items() if isinstance(v, Array)
         ]
-        kind = r.randrange(26)
+        kind = r.randrange(27)
         if kind < 4:
             type = r.choice([None, "x", "y", 7])
             node.add(type, name=self.word(), index=r.choice([None, 0]), attributes={"a": self.value()})
@@ -104,9 +107,13 @@ class Editor:
             node[self.attribute()] = self.value()
         elif kind == 11:
             del node[self.attribute()]
+        elif kind == 26:
+            unit = r.choice(["kg", "Cel", "EUR", None])
+            name = self.attribute()
+            r.choice([lambda: node.set(name, self.value(), unit), lambda: node.set_unit(name, unit)])()
         elif kind == 12:
             r.choice([node.add_tag, node.remove_tag])(r.choice(["red", "blue", 9]))
-        elif (kind < 17 or kind > 23) and texts:
+        elif (kind < 17 or 23 < kind < 26) and texts:
             node, name, value = r.choice(texts)
             start = r.randint(0, len(value))
             length = r.randint(0, len(value) - start)

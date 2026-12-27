@@ -292,12 +292,32 @@ class RemoveAttribute(_operation(10, node="id", attribute="id")):
             old = attributes.pop(self.attribute)
             if log is not None:
                 log.append(lambda: attributes.__setitem__(self.attribute, old))
+            node = state.nodes[self.node]
+            if node.units and self.attribute in node.units:
+                state.set_unit(node, self.attribute, "", log)
 
     def reverse(self, state):
-        attributes = state.nodes[self.node].attributes
-        if self.attribute not in attributes:
+        node = state.nodes[self.node]
+        if self.attribute not in node.attributes:
             return []
-        return set_operations(self.node, self.attribute, attributes[self.attribute])
+        return _attribute_operations(self.node, node, self.attribute)
+
+
+class SetUnit(_operation(167, node="id", attribute="id", unit="string")):
+    """Sets what the value of an attribute is measured in, such as `kg`. An empty unit is none."""
+
+    def apply(self, state, log=None):
+        node = state.node(self.node)
+        state.attributes.last = max(state.attributes.last, self.attribute)
+        # Somebody else may have removed the attribute at the same time
+        if self.attribute in node.attributes:
+            state.set_unit(node, self.attribute, self.unit, log)
+
+    def reverse(self, state):
+        node = state.nodes[self.node]
+        if self.attribute not in node.attributes:
+            return []
+        return [SetUnit(self.node, self.attribute, (node.units or {}).get(self.attribute, ""))]
 
 
 class DefineTagName(_operation(20, id="id", name="string")):
@@ -624,7 +644,7 @@ class UnknownOperation(Operation):
 
 _KNOWN = (AddNode, RemoveNode, MoveNode, SetType, DefineTypeName, SetName, DefineAttributeName, RemoveAttribute)
 _KNOWN += (DefineTagName, SetTag, RemoveTag, SetSource, UpdateArray, SpliceArray, SpliceText, FormatText, MoveText)
-_KNOWN += (Transaction, Checkpoint, Snapshot, AddComment, SetCommentText, ResolveComment, RemoveComment)
+_KNOWN += (Transaction, Checkpoint, Snapshot, AddComment, SetCommentText, ResolveComment, RemoveComment, SetUnit)
 READ = {number: _reader(read) for number, read in READERS.items()} | {o.number: o.read for o in _KNOWN}
 
 
@@ -644,12 +664,20 @@ def set_operations(node, attribute, value):
     return [SetAttribute(node, attribute, value)]
 
 
+def _attribute_operations(id, node, attribute):
+    """Set an attribute as it is on a node, with its unit"""
+    result = set_operations(id, attribute, node.attributes[attribute])
+    if node.units and attribute in node.units:
+        result.append(SetUnit(id, attribute, node.units[attribute]))
+    return result
+
+
 def content_operations(state, id):
     """Everything on a node, except for its type and its children"""
     node = state.nodes[id]
     result = [SetName(id, node.name)] if node.name else []
-    for attribute, value in sorted(node.attributes.items(), key=lambda a: a[0]):
-        result += set_operations(id, attribute, value)
+    for attribute in sorted(node.attributes):
+        result += _attribute_operations(id, node, attribute)
     return result + [SetTag(id, tag) for tag in sorted(node.tags)]
 
 
