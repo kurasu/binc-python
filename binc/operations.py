@@ -32,6 +32,7 @@ def _read_optional_uuid(r):
 _READ = {
     "id": Reader.id,
     "varint": Reader.varint,
+    "field": Reader.field,
     "string": Reader.string,
     "data": lambda r: r.data_bytes(),
     "flag": Reader.flag,
@@ -42,6 +43,7 @@ _READ = {
 _WRITE = {
     "id": _write_id,
     "varint": varint,
+    "field": varint,
     "string": string,
     "data": sized,
     "flag": lambda v: b"\1" if v else b"\0",
@@ -427,7 +429,7 @@ class SpliceArray(Operation):
 
 
 class SpliceText(
-    _operation(88, node="id", field="varint", inherit="varint", start="varint", remove="varint", insert="data")
+    _operation(88, node="id", field="field", inherit="varint", start="varint", remove="varint", insert="data")
 ):
     """Removes and inserts characters. `field` is 0 for the name of the node, and otherwise the id of an attribute + 1.
     Positions are bytes of UTF-8, and so is `insert`."""
@@ -499,7 +501,7 @@ class FormatText(Operation):
 
 class MoveText(
     _operation(
-        90, node="id", field="varint", start="varint", length="varint", to_node="id", to_field="varint", at="varint"
+        90, node="id", field="field", start="varint", length="varint", to_node="id", to_field="field", at="varint"
     )
 ):
     """Moves a range of a text to another one, with its formats. If the other attribute doesn't exist, it is made."""

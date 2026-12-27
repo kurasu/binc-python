@@ -50,6 +50,13 @@ class Reader:
             raise InvalidOperation("the id is too large")
         return value
 
+    def field(self):
+        """The name of a node is 0, and an attribute is its id + 1"""
+        value = self.varint()
+        if value > FIRST_ALIAS:
+            raise InvalidOperation("the id is too large")
+        return value
+
     def string(self):
         data = self.bytes(self.varint())
         try:
