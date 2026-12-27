@@ -271,10 +271,10 @@ class SetAttribute(Operation):
             state.set_attribute(node, attribute, value, log)
 
     def reverse(self, state):
-        attributes = state.nodes[self.node].attributes
-        if self.attribute not in attributes:
+        node = state.nodes[self.node]
+        if self.attribute not in node.attributes:
             return [RemoveAttribute(self.node, self.attribute)]
-        return set_operations(self.node, self.attribute, attributes[self.attribute])
+        return _attribute_operations(self.node, node, self.attribute)
 
 
 def _reader(read_value):

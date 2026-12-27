@@ -94,6 +94,13 @@ class Nodes(unittest.TestCase):
         node.set_unit("weight", "g")
         node.set_unit("weight", None)
         self.assertIsNone(node.unit("weight"))
+        # Undo that adds edits writes both
+        node.set("weight", 1.5, "kg")
+        d.shared = True
+        node["weight"] = 2.5
+        d.undo()
+        last = list(d.history())[-1].operations
+        self.assertEqual([type(o) for o in last], [ops.SetAttribute, ops.SetUnit])
         for wrong in ("done", "nobody has this"):
             with self.assertRaises(KeyError):
                 node.set_unit(wrong, "kg")
