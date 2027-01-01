@@ -108,7 +108,10 @@ class _Writer:
             file = open(os.open(self.path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o666), "r+b", buffering=0)
             try:
                 _lock(file)
-                return file
+                if self._is_current(file):
+                    return file
+                _close(file)  # Somebody has deleted or replaced it in this moment
+                continue
             except InUse:
                 file.close()
             except BaseException:
@@ -121,6 +124,12 @@ class _Writer:
             start, extension = os.path.splitext(self.asked_for)
             old, self.path, self.stamp = self.path, f"{start} {number}{extension}", None
             warnings.warn(f"{old} is open in another program, so this is saved in {self.path}", stacklevel=4)
+
+    def _is_current(self, file):
+        try:
+            return os.path.samestat(os.stat(self.path), os.fstat(file.fileno()))
+        except FileNotFoundError:
+            return False
 
     @staticmethod
     def _stamp(file):
@@ -135,9 +144,11 @@ class _Writer:
         self.types, self.attributes = ({}, 0), ({}, -1)
         file.seek(0)
         data = file.read()
-        if not data:
+        if HEADER.startswith(data):
             return
         document = Document.from_bytes(data)
+        if document.is_torn and len(document.to_bytes()) == len(HEADER):
+            return  # A program was interrupted in the very first call
         if document.type != DOCUMENT_TYPE:
             raise BincError(f"{self.path} is a document of another kind. Variables are only added to files that `save` has made.")
         if document.read_only:
@@ -236,8 +247,11 @@ class _Entry:
             node = self._node(parent, index, kind, name)
             self._set(node, "same", Reference(self.seen[id(value)][0]))
             return
+        if depth > DEEPEST:
+            self._node(parent, index, "more", name)
+            return
         try:
-            what, parts = _parts(value) if depth <= DEEPEST else (None, None)
+            what, parts = _parts(value)
         except Exception:
             what = None  # Something in the object failed
         node = self._node(parent, index, kind, name)
@@ -269,7 +283,9 @@ def _simple(value):
     kind = type(value)
     if kind is str:
         return _text(value)
-    if kind in (bool, bytes, UUID, Time, Image, Array, Text) or isinstance(value, (Integer, Float)):
+    if kind in (Text, Reference):
+        return str(value)  # Ids of another document mean nothing here
+    if kind in (bool, bytes, UUID, Time, Image, Array) or isinstance(value, (Integer, Float)):
         return value
     if isinstance(value, enum.Enum):
         return _text(value)

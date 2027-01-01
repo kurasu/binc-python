@@ -109,6 +109,9 @@ class SavingTest(unittest.TestCase):
         entry = self.save(loop=loop, deep=deep, many=["x"] * 20_000, after=[None])
         loop, deep, many, after = entry.children
         self.assertEqual(loop.children[0]["same"].node, loop.id)
+        for _ in range(saving.DEEPEST):
+            deep = deep.children[0]
+        self.assertEqual((deep.type, len(deep.children)), ("more", 0))
         self.assertEqual(many.children[-1].type, "more")
         self.assertEqual(after.type, "more")
         self.assertLess(len(many.children), saving.MOST_NODES + 2)
@@ -146,6 +149,11 @@ class SavingTest(unittest.TestCase):
             f.write(data[:-3])
         binc.save(self.path, a=3)
         self.assertEqual([e["a"] for e in self.entries()], [1, 3])
+        for length in (3, 8, 40):  # Interrupted in the very first call
+            with open(self.path, "wb") as f:
+                f.write(data[:length])
+            binc.save(self.path, a=4)
+            self.assertEqual([e["a"] for e in self.entries()], [4])
 
     def test_never_changes_other_files(self):
         with binc.Document() as document:
