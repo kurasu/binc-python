@@ -1,8 +1,12 @@
 """Nodes and comments as applications see them. They only know their id, so they always show how the document is now."""
 
+from decimal import Context, Decimal
+
 from . import operations as ops
 from .arrays import Array
 from .errors import InvalidOperation
+from .numbers import Integer
+from .state import NO_UNIT
 from .texts import Text, byte_range, encode_format
 from .times import now, timestamp
 from .values import Reference, convert
@@ -12,14 +16,39 @@ NAME = None
 
 _INHERIT = {None: 0, "before": 1, "after": 2}
 
+# The one of the program could round
+_EXACT = Context(prec=400, Emin=-10**6, Emax=10**6)
+
+
+def _without_point(value, digits):
+    """A number as a whole one, and how many digits are behind the point, which are at least as many as before"""
+    number = Decimal(value)
+    if not number.is_finite():
+        raise InvalidOperation(f"{number} is not a number that can be stored exactly")
+    if not number:
+        return type(value)(0) if isinstance(value, Integer) else 0, max(digits, -number.as_tuple().exponent)
+    digits = max(digits, -number.as_tuple().exponent)
+    if digits > 255 or number.adjusted() > 20:
+        raise InvalidOperation(f"{number} is too large for 64 bits")
+    whole = int(number.scaleb(digits, _EXACT))
+    if isinstance(value, Integer):
+        low, high = value.limits()
+        if not low <= whole <= high:
+            raise InvalidOperation(f"{number} is too large for {value.kind} with {digits} digits behind the point")
+        return type(value)(whole), digits
+    return whole, digits
+
 
 class Node:
     """A node of a document.
 
     Attributes are like the entries of a dictionary: `node["done"] = True`, `node.get("done", False)`, `del node["done"]`. Their
     keys are names, or the id of an attribute that has no name. The values can be `str`, `bool`, `int`, `float`, `bytes`,
-    `uuid.UUID`, `datetime`, `date`, `timedelta`, another `Node`, and the types of this package. What is read is of those types: an
-    `int` comes back as `I64`, a `date` as `Time`, and a node as `Reference`."""
+    `decimal.Decimal`, `uuid.UUID`, `datetime`, `date`, `timedelta`, another `Node`, and the types of this package. What is read is of those types: an
+    `int` comes back as `I64`, a `date` as `Time`, and a node as `Reference`.
+
+    A `Decimal` is exact, such as an amount of money. It is stored as a whole number, and the unit says how many digits are behind
+    the point, see `digits`. From then on, every number for this attribute has at least as many."""
 
     __slots__ = ("document", "id")
 
@@ -128,12 +157,23 @@ class Node:
         return attribute if isinstance(attribute, int) else self.document._state.attributes.by_name.get(attribute)
 
     def __getitem__(self, attribute):
+        id = self._find(attribute)
         try:
-            return self._node.attributes[self._find(attribute)]
+            return self._with_point(id, self._node.attributes[id])
         except KeyError:
             raise KeyError(attribute) from None
 
+    def _unit(self, id):
+        return (self._node.units or {}).get(id, NO_UNIT)
+
+    def _with_point(self, id, value):
+        digits = self._unit(id)[1]
+        return Decimal(value).scaleb(-digits, _EXACT) if digits and isinstance(value, Integer) else value
+
     def __setitem__(self, attribute, value):
+        self._set(attribute, value)
+
+    def _set(self, attribute, value, unit=None):
         if isinstance(value, Node):
             if value.document is not self.document:
                 raise ValueError("this is a node of another document. Add that as a source, and use `Reference`.")
@@ -141,7 +181,17 @@ class Node:
         document = self.document
         with document.transaction():
             id = document._name_id("attributes", attribute)
-            document.apply(ops.SetAttribute(self.id, id, convert(value, self._node.attributes.get(id))))
+            code, digits = self._unit(id)
+            had_digits = digits > 0
+            old = self._node.attributes.get(id)
+            if isinstance(value, Decimal) or digits and isinstance(value, int) and not isinstance(value, bool):
+                value, digits = _without_point(value, digits)
+            elif not isinstance(value, Array):
+                digits = 0
+            document.apply(ops.SetAttribute(self.id, id, convert(value, old)))
+            # Both are always written together, or somebody else who changes them at once could move the point
+            if unit is not None or digits or had_digits:
+                document.apply(ops.SetUnit(self.id, id, code if unit is None else unit, digits))
 
     def __delitem__(self, attribute):
         self[attribute]  # Fails if it doesn't exist
@@ -153,31 +203,49 @@ class Node:
     __iter__ = None  # Otherwise, Python would try the attributes 0, 1, 2 …
 
     def get(self, attribute, default=None):
-        return self._node.attributes.get(self._find(attribute), default)
+        id = self._find(attribute)
+        attributes = self._node.attributes
+        return self._with_point(id, attributes[id]) if id in attributes else default
+
+    def stored(self, attribute):
+        """The value as it is in the file: 1999 and not `Decimal("19.99")` if two digits are behind the point"""
+        self[attribute]  # Fails if it doesn't exist
+        return self._node.attributes[self._find(attribute)]
 
     @property
     def attributes(self):
         """All attributes in a dictionary. Changing it changes nothing in the document."""
         names = self.document._state.attributes.by_id
-        return {names.get(id, id): value for id, value in sorted(self._node.attributes.items(), key=lambda a: a[0])}
+        attributes = sorted(self._node.attributes.items(), key=lambda a: a[0])
+        return {names.get(id, id): self._with_point(id, value) for id, value in attributes}
 
     def unit(self, attribute):
         """What a number or an array is measured in, such as `kg`, or `None`"""
-        return (self._node.units or {}).get(self._find(attribute))
+        return self._unit(self._find(attribute))[0] or None
+
+    def digits(self, attribute):
+        """How many digits of a whole number, or of those in an array, are behind the point. They are already in the `Decimal` that
+        `node[attribute]` returns, but not in the elements of an array."""
+        return self._unit(self._find(attribute))[1]
 
     def set(self, attribute, value, unit):
         """Set an attribute with its unit: a code of UCUM, such as `kg` or `Cel` for °C, or of a currency, such as `EUR`.
 
         `node[attribute] = value` keeps the unit. If others edit the document at the same time, use this instead, so that nobody
         gets your number with their unit."""
-        with self.document.transaction():
-            self[attribute] = value
-            self.set_unit(attribute, unit)
+        self._set(attribute, value, unit or "")
 
-    def set_unit(self, attribute, unit):
-        """Set only the unit of an attribute, such as an array. `None` removes it."""
+    def set_unit(self, attribute, unit, digits=None):
+        """Set only the unit of an attribute, such as an array. `None` removes it.
+
+        `digits` is how many digits of whole numbers are behind the point, and `None` leaves that as it is. Nothing is converted, so
+        other digits change what the numbers mean."""
         self[attribute]  # Fails if it doesn't exist
-        self.document.apply(ops.SetUnit(self.id, self._find(attribute), unit or ""))
+        id = self._find(attribute)
+        digits = self._unit(id)[1] if digits is None else digits
+        if not 0 <= digits <= 255:
+            raise InvalidOperation(f"{digits} is not a number of digits from 0 to 255")
+        self.document.apply(ops.SetUnit(self.id, id, unit or "", digits))
 
     # Texts
 

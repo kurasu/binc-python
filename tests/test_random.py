@@ -6,6 +6,7 @@ import unittest
 import uuid
 from collections import Counter
 from datetime import date
+from decimal import Decimal
 
 import binc
 from binc import operations as ops
@@ -25,9 +26,9 @@ def shown(document):
         node, depth = to_do.pop()
         attributes = {}
         for name, value in node.attributes.items():
-            attributes[name] = node.spans(name) if isinstance(value, binc.Text) else value
+            attributes[name] = node.spans(name) if isinstance(value, binc.Text) else node.stored(name)
         values = sorted(
-            (str(k), type(v).__name__, repr(v) if isinstance(v, list) else show(v), node.unit(k) or "")
+            (str(k), type(v).__name__, repr(v) if isinstance(v, list) else show(v), node.unit(k) or "", node.digits(k))
             for k, v in attributes.items()
         )
         result.append((depth, node.id, node.type, node.name, values, sorted(map(str, node.tags))))
@@ -110,9 +111,19 @@ class Editor:
         elif kind == 26:
             unit = r.choice(["kg", "Cel", "EUR", None])
             name = self.attribute()
-            r.choice([lambda: node.set(name, self.value(), unit), lambda: node.set_unit(name, unit)])()
+            digits = r.choice([0, 2, None])
+            price = Decimal(r.randrange(-9999, 9999)).scaleb(-r.randrange(4))
+            r.choice([
+                lambda: node.set(name, self.value(), unit),
+                lambda: node.set(name, price, unit),
+                lambda: node.set_unit(name, unit, digits),
+            ])()
         elif kind == 12:
-            r.choice([node.add_tag, node.remove_tag])(r.choice(["red", "blue", 9]))
+            tags = sorted(node.tags, key=str)
+            if tags and r.random() < 0.5:
+                node.remove_tag(r.choice(tags))
+            else:
+                node.add_tag(r.choice(["red", "blue", 9]))
         elif (kind < 17 or 23 < kind < 26) and texts:
             node, name, value = r.choice(texts)
             start = r.randint(0, len(value))

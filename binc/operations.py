@@ -1,4 +1,4 @@
-"""All operations of binc v1.1 and v1.2: how they are written, what they change, and what reverses them.
+"""All operations of binc v1.1, and those for texts of v1.2: how they are written, what they change, and what reverses them.
 
 `apply` either changes the state, or raises `InvalidOperation` and leaves it as it was."""
 
@@ -8,7 +8,7 @@ from .arrays import Array, kind_number, read_kind
 from .encoding import FIRST_ALIAS, Reader, frame, sized, string, varint
 from .errors import InvalidOperation
 from .packing import BLOCK
-from .state import CommentData, NodeData, Source
+from .state import NO_UNIT, CommentData, NodeData, Source
 from .texts import Text, encode_runs_as_edits, format_bytes, read_format
 from .values import READERS, Reference, encode_value
 
@@ -47,6 +47,7 @@ _READ = {
     "uuid": lambda r: UUID(bytes=bytes(r.bytes(16))),
     "optional": _read_optional_uuid,
     "hash": lambda r: bytes(r.bytes(32)),
+    "digits": lambda r: r.byte() if r.rest else 0,
 }
 _WRITE = {
     "id": _write_id,
@@ -58,6 +59,7 @@ _WRITE = {
     "uuid": lambda v: v.bytes,
     "optional": lambda v: sized(v.bytes if v else b""),
     "hash": bytes,
+    "digits": lambda v: bytes([v]) if v else b"",
 }
 
 
@@ -304,7 +306,7 @@ class RemoveAttribute(_operation(10, node="id", attribute="id")):
                 log.append(lambda: attributes.__setitem__(self.attribute, old))
             node = state.nodes[self.node]
             if node.units and self.attribute in node.units:
-                state.set_unit(node, self.attribute, "", log)
+                state.set_unit(node, self.attribute, NO_UNIT, log)
 
     def reverse(self, state):
         node = state.nodes[self.node]
@@ -313,21 +315,25 @@ class RemoveAttribute(_operation(10, node="id", attribute="id")):
         return _attribute_operations(self.node, node, self.attribute)
 
 
-class SetUnit(_operation(167, node="id", attribute="id", unit="string")):
-    """Sets what the value of an attribute is measured in, such as `kg`. An empty unit is none."""
+class SetUnit(_operation(167, node="id", attribute="id", unit="string", digits="digits")):
+    """Sets what the value of an attribute is measured in, such as `kg`, and how many digits of whole numbers are behind the
+    point. An empty unit without digits is none."""
+
+    def __init__(self, node, attribute, unit, digits=0):
+        super().__init__(node, attribute, unit, digits)
 
     def apply(self, state, log=None):
         node = state.node(self.node)
         state.attributes.last = max(state.attributes.last, self.attribute)
         # Somebody else may have removed the attribute at the same time
         if self.attribute in node.attributes:
-            state.set_unit(node, self.attribute, self.unit, log)
+            state.set_unit(node, self.attribute, (self.unit, self.digits), log)
 
     def reverse(self, state):
         node = state.nodes[self.node]
         if self.attribute not in node.attributes:
             return []
-        return [SetUnit(self.node, self.attribute, (node.units or {}).get(self.attribute, ""))]
+        return [SetUnit(self.node, self.attribute, *(node.units or {}).get(self.attribute, NO_UNIT))]
 
 
 class DefineTagName(_operation(20, id="id", name="string")):
@@ -674,7 +680,7 @@ def _attribute_operations(id, node, attribute):
     """Set an attribute as it is on a node, with its unit"""
     result = set_operations(id, attribute, node.attributes[attribute])
     if node.units and attribute in node.units:
-        result.append(SetUnit(id, attribute, node.units[attribute]))
+        result.append(SetUnit(id, attribute, *node.units[attribute]))
     return result
 
 

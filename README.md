@@ -9,7 +9,8 @@ It supports the drafts of binc v1.1 and v1.2:
 - numbers, texts, times, images, and arrays with any number of dimensions
 - transactions, undo and redo, snapshots, earlier states, and removing old history
 - comments, and references to nodes in other documents
-- texts with formats, and units of numbers and arrays (v1.2)
+- units of numbers and arrays, and exact numbers
+- texts with formats (v1.2)
 
 It needs Python 3.11 or newer and nothing else, except for compressed arrays, which need `backports.zstd` before Python 3.14. With the
 package `blake3`, large files with checkpoints open faster.
@@ -131,6 +132,18 @@ A number or an array can have a unit, which stays when the value changes: a code
 ```python
 node.set("weight", 82.5, "kg")
 print(node["weight"], node.unit("weight"))  # 82.5 kg
+```
+
+A `Decimal` is exact, such as an amount of money. It is stored as a whole number, and the unit says how many digits are behind the
+point, so every other program shows it correctly.
+
+```python
+from decimal import Decimal
+
+node.set("price", Decimal("19.99"), "EUR")
+node["price"] += Decimal("0.01")
+print(node["price"], node.unit("price"))  # 20.00 EUR
+print(node.stored("price"), node.digits("price"))  # 2000 2
 ```
 
 ## Arrays

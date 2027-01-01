@@ -5,6 +5,9 @@ from .texts import Text
 from .values import is_same
 
 
+NO_UNIT = ("", 0)
+
+
 class NodeData:
     """What is known about a node. Applications use `Node` instead."""
 
@@ -16,7 +19,7 @@ class NodeData:
         self.name = ""
         self.children = []
         self.attributes = {}
-        self.units = None  # A dictionary, only for nodes that have any
+        self.units = None  # A dictionary of units with their digits behind the point, only for nodes that have any
         self.tags = frozenset()
 
 
@@ -141,10 +144,10 @@ class State:
         attributes[attribute] = value
 
     def set_unit(self, node, attribute, unit, log):
-        """Set what the value is measured in. An empty unit is none."""
+        """Set what the value is measured in, and how many digits are behind the point"""
         old = node.units
         units = {**(old or {}), attribute: unit}
-        if not unit:
+        if unit == NO_UNIT:
             del units[attribute]
         node.units = units or None
         if log is not None:

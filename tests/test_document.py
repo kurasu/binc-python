@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from datetime import UTC, date, datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -155,6 +156,49 @@ class Nodes(unittest.TestCase):
         node["weight"] = 1.5
         self.assertIsNone(node.unit("weight"))
         self.assertEqual(ops.SetUnit(0, 0, "kg").encode(), bytes.fromhex("58 05 00 00 02 6b 67"))
+
+    def test_exact_numbers(self):
+        d = binc.Document()
+        node = d.root.add("item")
+        node.set("price", Decimal("19.99"), "EUR")
+        self.assertEqual(str(node["price"]), "19.99")
+        self.assertEqual((node.unit("price"), node.digits("price"), node.stored("price")), ("EUR", 2, 1999))
+        self.assertEqual(node.get("price"), node.attributes["price"])
+        # Nobody gets a hundred times as much, and the point stays where it is
+        node["price"] = 20
+        self.assertEqual((str(node["price"]), node.stored("price")), ("20.00", 2000))
+        node["price"] += Decimal("0.5")
+        self.assertEqual((str(node["price"]), node.unit("price")), ("20.50", "EUR"))
+        node["price"] = Decimal("19.999")
+        self.assertEqual((str(node["price"]), node.digits("price")), ("19.999", 3))
+        self.assertEqual(dump_tree(again(d)), dump_tree(d))
+        self.assertEqual(dump_tree(d.compact()), dump_tree(d))
+        before = dump_tree(d)
+        for change in (lambda: node.set_unit("price", "EUR", 2), lambda: node.__delitem__("price"), node.remove):
+            change()
+            self.assertNotEqual(dump_tree(d), before)
+            d.undo()
+            self.assertEqual(dump_tree(d), before)
+        # A float has its own point
+        node["price"] = 1.5
+        self.assertEqual((node["price"], node.digits("price"), node.unit("price")), (1.5, 0, "EUR"))
+        # Numbers keep their type, without a unit
+        node["version"] = binc.U8(1)
+        node["version"] = Decimal("1.10")
+        self.assertEqual((str(node["version"]), node.stored("version").kind, node.unit("version")), ("1.10", "u8", None))
+        with self.assertRaises(binc.InvalidOperation):
+            node["version"] = binc.U8(3)
+        node["prices"] = binc.Array.of("i64", [1999, 50])
+        node.set_unit("prices", "EUR", 2)
+        self.assertEqual(node.digits("prices"), 2)
+        for largest in ("184467440737095516.15", "-92233720368547758.08", "0.00", "1E+3"):
+            node["largest"] = Decimal(largest)
+            self.assertEqual(node["largest"], Decimal(largest))
+            del node["largest"]
+        for wrong in ("184467440737095516.16", "NaN", "Infinity", "1E+999999", "1E-999"):
+            with self.assertRaises(binc.InvalidOperation):
+                node["wrong"] = Decimal(wrong)
+        self.assertEqual(ops.SetUnit(0, 0, "EUR", 2).encode(), bytes.fromhex("58 07 00 00 03 45 55 52 02"))
 
     def test_values(self):
         d = binc.Document()

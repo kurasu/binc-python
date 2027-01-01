@@ -71,7 +71,8 @@ def dump_tree(document):
         for attribute, value in sorted(node.attributes.items(), key=lambda a: a[0]):
             out.write(f"{indent} set {attribute} {kind_of(value)} {show(value)}\n")
             if node.units and attribute in node.units:
-                out.write(f"{indent} unit {attribute} {quote(node.units[attribute])}\n")
+                unit, digits = node.units[attribute]
+                out.write(f"{indent} unit {attribute} {quote(unit)}{f' {digits}' if digits else ''}\n")
         for tag in sorted(node.tags):
             out.write(f"{indent} tag {tag}\n")
         to_do += [(child, indent + " ") for child in reversed(node.children)]
