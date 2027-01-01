@@ -396,16 +396,14 @@ class Document:
     @property
     def id(self):
         """The UUID of the document, or `None`. Other documents need it to refer to this one."""
-        try:
-            return UUID(self.root.get("binc.id"))
-        except (ValueError, TypeError, AttributeError):
-            return None
+        value = self.root.get("binc.id")
+        return value if isinstance(value, UUID) else None
 
     def assign_id(self, *, new=False):
         """Return the UUID of the document, and give it one if it has none. A copy that is going to be a document of its own needs
         a new one."""
         if new or not self.id:
-            self.root["binc.id"] = str(uuid4())
+            self.root["binc.id"] = uuid4()
         return self.id
 
     @property
