@@ -17,6 +17,31 @@ package `blake3`, large files with checkpoints open faster.
 It is not a client for servers, and knows nothing about the types that applications share, such as `binc.event`. References to
 large media, which v1.2 is going to have, are not decided yet.
 
+## Save variables to look at them later
+
+Instead of printing what a program does, and reading numbers out of that text again:
+
+```python
+import binc
+
+def train():
+    weights = [[0.0, 0.5], [1.0, 1.5]]
+    for step in range(3):
+        loss = 1 / (step + 1)
+        binc.save("debug.binc", step=step, loss=loss, weights=weights)
+
+train()
+with binc.open("debug.binc", read_only=True) as document:
+    print([entry["loss"] for entry in document.find(type="saved")])  # [1.0, 0.5, 0.3333333333333333]
+```
+
+Each call adds an entry with the time and the line of the program, and the file is complete after it. Anything can be saved: arrays of
+NumPy and tensors of PyTorch with their type and shape, dictionaries, lists and objects as nodes, and everything else as its `repr`.
+`binc.save("debug.binc", "after the first step", **locals())` saves all variables of a function, with a label.
+
+Look at the file with the explorer, or with `binc tree debug.binc`, also while the program runs. To start again, delete it. What is in
+the file is in [saving-variables.md](https://github.com/kurasu/binc-rs/blob/main/docs/saving-variables.md), and the same in all languages.
+
 ## Documents
 
 ```python
