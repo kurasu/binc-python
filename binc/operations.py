@@ -21,6 +21,14 @@ def _write_id(value):
     return varint(value)
 
 
+def _check_characters(data):
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise InvalidOperation("the new characters are not valid UTF-8") from None
+    return data
+
+
 def _read_optional_uuid(r):
     data = r.data_bytes()
     if len(data) not in (0, 16):
@@ -34,7 +42,7 @@ _READ = {
     "varint": Reader.varint,
     "field": Reader.field,
     "string": Reader.string,
-    "data": lambda r: r.data_bytes(),
+    "characters": lambda r: _check_characters(r.data_bytes()),
     "flag": Reader.flag,
     "uuid": lambda r: UUID(bytes=bytes(r.bytes(16))),
     "optional": _read_optional_uuid,
@@ -45,7 +53,7 @@ _WRITE = {
     "varint": varint,
     "field": varint,
     "string": string,
-    "data": sized,
+    "characters": lambda v: sized(_check_characters(v)),
     "flag": lambda v: b"\1" if v else b"\0",
     "uuid": lambda v: v.bytes,
     "optional": lambda v: sized(v.bytes if v else b""),
@@ -263,6 +271,8 @@ class SetAttribute(Operation):
             for source in value.sources:
                 _check_reference(state, source)
             _check_formats(state, value.formats_used())
+            if value.last_format > state.attributes.last:
+                state.attributes.last = value.last_format
         if attribute > state.attributes.last:
             state.attributes.last = attribute
         if log is None:
@@ -449,7 +459,7 @@ class SpliceArray(Operation):
 
 
 class SpliceText(
-    _operation(88, node="id", field="field", inherit="varint", start="varint", remove="varint", insert="data")
+    _operation(88, node="id", field="field", inherit="varint", start="varint", remove="varint", insert="characters")
 ):
     """Removes and inserts characters. `field` is 0 for the name of the node, and otherwise the id of an attribute + 1.
     Positions are bytes of UTF-8, and so is `insert`."""
@@ -457,10 +467,6 @@ class SpliceText(
     def apply(self, state, log=None):
         if self.inherit > 2:
             raise InvalidOperation("there is no such way to inherit formats")
-        try:
-            self.insert.decode("utf-8")
-        except UnicodeDecodeError:
-            raise InvalidOperation("the new characters are not valid UTF-8") from None
         node = state.node(self.node)
         text, has_formats = state.text(node, self.field)
         new = text.spliced(self.start, self.remove, bytes(self.insert), self.inherit)

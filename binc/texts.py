@@ -41,16 +41,17 @@ class Text:
 
     A text never changes. Use `Node.splice_text`, `Node.format_text` and `Node.move_text` to edit the one of a node."""
 
-    __slots__ = ("data", "runs", "sources")
+    __slots__ = ("data", "runs", "sources", "last_format")
     number = 87
 
     def __init__(self, text="", runs=None):
         """`runs` are ranges with their length in bytes, and their formats, which are the encoded values sorted by attribute"""
         self.data = text.encode("utf-8") if isinstance(text, str) else text
         self.runs = _merge([(len(self.data), ())] if runs is None else runs)
-        # The sources of all references among the formats as they were read, also of those that don't count, because they are for an
-        # empty range, or replaced in the same one
+        # The sources of all references among the formats as they were read, and the highest id of a format, also of those that don't
+        # count, because they are for an empty range, or replaced in the same one
         self.sources = frozenset()
+        self.last_format = -1
 
     @property
     def string(self):
@@ -113,7 +114,7 @@ class Text:
     @classmethod
     def read(cls, r):
         data = r.string().encode("utf-8")
-        runs, start, sources = [], 0, set()
+        runs, start, sources, last = [], 0, set(), -1
         for _ in range(r.varint()):
             length = r.varint()
             check_range(data, start, length)
@@ -122,6 +123,7 @@ class Text:
                 attribute = r.id()
                 number, value = read_format(r.varint(), r)
                 formats[attribute] = (attribute, number, value)
+                last = max(last, attribute)
                 if number == _REFERENCE:
                     sources.add(Reader(value).id())
             runs.append((length, tuple(sorted(formats.values()))))
@@ -129,6 +131,7 @@ class Text:
         runs.append((len(data) - start, ()))
         self = cls(data, runs)
         self.sources = frozenset(sources)
+        self.last_format = last
         return self
 
     def encode(self):

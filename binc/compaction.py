@@ -14,7 +14,7 @@ def compact(document, revision, before):
     if document._edit:
         raise BincError("the transaction isn't finished")
     if document.problem:
-        raise BincError("the history of a damaged document can't be removed")
+        raise BincError(f"the history can't be removed: {document.read_only}")
     if document._has_unknown:
         raise BincError("the document was edited with a newer version, so its history can't be removed here")
 

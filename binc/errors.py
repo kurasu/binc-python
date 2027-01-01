@@ -14,7 +14,8 @@ class NotBinc(BincError):
 
 
 class NewerVersion(BincError):
-    """The file has a version that this library doesn't know"""
+    """The file has a version that this library doesn't know, or operations that it would need to read the others.
+    `binc.open(path, strict=False)` opens what is before those others."""
 
 
 class DamagedFile(BincError):

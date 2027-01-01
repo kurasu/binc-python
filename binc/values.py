@@ -129,7 +129,10 @@ def convert(value, old=None):
 
     An `int` is stored with 64 bits and a sign, and a `float` with 64 bits, unless the attribute already has a number of another
     type into which it fits."""
-    if isinstance(value, (bool, str, Integer, Float, UUID, Image, Array, Time, Reference, Text)):
+    if isinstance(value, Text):
+        # Without what was only in the operation that it was read from
+        return Text(value.data, value.runs)
+    if isinstance(value, (bool, str, Integer, Float, UUID, Image, Array, Time, Reference)):
         # Not subclasses of `str` and others, which may behave differently
         return str(value) if isinstance(value, str) else value
     if isinstance(value, int):

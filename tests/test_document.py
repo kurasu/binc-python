@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import binc
 from binc import hashing, packing
 from binc import operations as ops
-from binc.dump import dump_tree
+from binc.dump import dump_info, dump_tree
 from binc.encoding import frame, string, varint
 
 FOLDER = Path(__file__).parents[1]
@@ -69,6 +69,51 @@ class Nodes(unittest.TestCase):
         node.format_text("text", 0, 1, 20)
         node["b"] = 1
         self.assertEqual(max(d.attributes), 21)
+
+    def test_ids_after_undo(self):
+        """Undo and failed edits lead to the same ids as reading the file again"""
+
+        def new_ids(d):
+            with d.transaction():
+                d.root["a"] = 1
+                d.root.add_tag("t")
+                d.root.type = "x"
+            ids = max(d.attributes), max(d.tags), max(d.types)
+            d.undo()
+            return ids
+
+        d = binc.Document()
+        for operation in (ops.SetAttribute(0, 0, True), ops.SetAttribute(0, 7, True), ops.SetTag(0, 4), ops.SetType(0, 3)):
+            d.apply(operation)
+        for document in (d, d, again(d)):
+            self.assertEqual(new_ids(document), (8, 5, 4))
+        # Also if the attribute is gone, or was never there
+        d.root[9] = True
+        del d.root[9]
+        self.assertEqual(new_ids(d), (10, 5, 4))
+        d.apply(ops.RemoveTag(0, 11))
+        d.apply(ops.SetUnit(0, 12, "kg"))
+        self.assertEqual(new_ids(d), (13, 12, 4))
+        with self.assertRaises(binc.InvalidOperation), d.transaction():
+            d.root.add_tag(20)
+            d.apply(ops.SetTag(99, 0))
+        self.assertEqual(new_ids(d), (13, 12, 4))
+        d.undo()
+        d.undo()
+        self.assertEqual(new_ids(d), (10, 5, 4))
+        self.assertEqual(new_ids(again(d)), (10, 5, 4))
+
+    def test_ids_of_formats_without_effect(self):
+        """An operation has used them, even if the range is empty"""
+        text = varint(0) + varint(1) + string("a") + bytes((1, 0, 1, 30, 8, 1))
+        d = binc.Document.from_bytes(binc.Document().to_bytes() + frame(87, text))
+        other = binc.Document()
+        d.root["x"] = other.root["x"] = d.root[1]
+        self.assertEqual((d.attributes, again(d).attributes), ({31: "x"}, {31: "x"}))
+        # It is not written, so it isn't used in the other document
+        for document in (other, again(other)):
+            document.root["y"] = 1
+            self.assertEqual(document.attributes, {0: "x", 1: "y"})
 
     def test_units(self):
         d = binc.Document()
@@ -595,8 +640,28 @@ class Files(unittest.TestCase):
         self.assertFalse(unknown.is_complete)
         with self.assertRaisesRegex(binc.ReadOnly, "newer version"):
             unknown.root.add()
-        with self.assertRaisesRegex(binc.DamagedFile, "newer version"):
-            binc.Document.from_bytes(unknown.to_bytes() + ops.SetName(9, "x").encode())
+
+    def test_newer_operations(self):
+        """What can't be read because of an unknown operation is not damaged"""
+        name = ops.SetName(5, "a").encode()
+        start = self.save().to_bytes()
+        # An unknown edit, and a name for a node that it may have added
+        data = start + frame(50, b"") + name
+        with self.assertRaisesRegex(binc.NewerVersion, "newer version .* operation 3 .*node 5 doesn't exist"):
+            binc.Document.from_bytes(data)
+        self.path = self.folder / "newer.binc"
+        self.path.write_bytes(data)
+        with binc.open(self.path, strict=False) as d:
+            self.assertEqual((d.revision, d.is_complete, d.problem.operation, d.problem.is_newer), (2, False, 3, True))
+            self.assertIn("problem invalid 3\n", dump_info(d))
+            for change in (d.root.add, d.save):
+                with self.assertRaisesRegex(binc.ReadOnly, "newer version"):
+                    change()
+        # The first one changes no node, and the others can't be read in any version
+        wrong = ops.SpliceText(0, 0, 0, 0, 0, b"a").encode()[:-1] + b"\xff"
+        for operations in (frame(180, b"") + name, frame(50, b"") + name[:-1] + b"\xff", frame(50, b"") + wrong):
+            with self.assertRaisesRegex(binc.DamagedFile, "^operation 3"):
+                binc.Document.from_bytes(start + operations)
 
     def test_sources(self):
         people = binc.Document()

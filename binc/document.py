@@ -26,16 +26,17 @@ _HISTORY = (ops.TRANSACTION, ops.CHECKPOINT, ops.SNAPSHOT)
 
 
 class Problem:
-    """What is wrong with a file. `kind` is `invalid` or `checkpoint`, and `operation` the number of the operation, from 1."""
+    """What is wrong with a file. `kind` is `invalid` or `checkpoint`, and `operation` the number of the operation, from 1.
+
+    With `is_newer`, the file is not damaged, but there is something before that operation that only a newer version knows."""
 
     def __init__(self, kind, operation, reason, is_newer=False):
         self.kind, self.operation, self.reason, self.is_newer = kind, operation, reason, is_newer
 
     def __str__(self):
-        text = f"operation {self.operation}: {self.reason}"
         if self.is_newer:
-            text += ". The document was edited with a newer version of binc, which may be the reason."
-        return text
+            return f"a newer version of binc is needed to read operation {self.operation} and what follows: {self.reason}"
+        return f"operation {self.operation}: {self.reason}"
 
 
 class Change:
@@ -145,7 +146,8 @@ class Document:
     def open(cls, path, *, read_only=False, strict=True):
         """Open a file. It is locked until `close`, unless it is only read.
 
-        A damaged file raises `DamagedFile`. With `strict=False`, the document has everything up to there, and is read-only."""
+        A damaged file raises `DamagedFile`, and one that can't be read without a newer version `NewerVersion`. With
+        `strict=False`, the document has everything up to there, and is read-only."""
         if read_only:
             with open(path, "rb") as f:
                 self = cls.from_bytes(f.read(), strict=strict)
@@ -175,7 +177,7 @@ class Document:
         self = cls()
         self._read(data)
         if self.problem and strict:
-            raise DamagedFile(self.problem)
+            raise NewerVersion(str(self.problem)) if self.problem.is_newer else DamagedFile(self.problem)
         return self
 
     def to_bytes(self):
@@ -198,7 +200,7 @@ class Document:
             if not self._file:
                 raise ReadOnly(self.read_only) if self.read_only else ValueError("where should it be saved?")
             if self.problem:
-                raise ReadOnly("the file is damaged. Save the document at another path, or keep the file as it is.")
+                raise ReadOnly(f"{self.read_only}. Save the document at another path, or keep the file as it is.")
             self._add_checkpoint_if_needed()
             self._file.save(self._data)
             return
@@ -231,6 +233,7 @@ class Document:
         position = boundary = len(HEADER)
         piece = revision = missing = 0
         checkpoints, problem, is_newer, wrong = [], None, False, None
+        last_read = 0  # The last operation that could be read. Whether it is valid can depend on unknown ones.
         end = len(data)
         while position < end:
             try:
@@ -253,6 +256,7 @@ class Document:
                     if stop != r.position:
                         self._has_unknown = True
                     if number not in _HISTORY:
+                        last_read = revision
                         operation.apply(state)
                     elif missing:
                         raise InvalidOperation("this is not allowed inside of a transaction")
@@ -268,7 +272,7 @@ class Document:
                     else:
                         fixed = 0
             except InvalidOperation as e:
-                problem = Problem("invalid", revision, str(e), is_newer)
+                problem = Problem("invalid", revision, str(e), is_newer and last_read == revision)
                 break
             position = stop
             if fixed:
@@ -297,7 +301,7 @@ class Document:
             problem = Problem("checkpoint", wrong[1], reason)
         self.problem = problem
         if problem:
-            self.read_only = f"the file is damaged ({problem})"
+            self.read_only = str(problem) if problem.is_newer else f"the file is damaged ({problem})"
         elif not self.is_complete:
             self.read_only = "it was edited with a newer version of binc, and could be damaged here"
         for change in self.history():
